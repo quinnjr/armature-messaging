@@ -183,7 +183,7 @@ impl RabbitMqBroker {
     fn build_properties(message: &Message) -> BasicProperties {
         let mut props = BasicProperties::default()
             .with_message_id(message.id.clone().into())
-            .with_timestamp(message.timestamp.timestamp() as u64);
+            .with_timestamp(message.timestamp.unix_timestamp() as u64);
 
         if let Some(ref content_type) = message.content_type {
             props = props.with_content_type(content_type.clone().into());
@@ -576,10 +576,8 @@ fn delivery_to_message(delivery: &lapin::message::Delivery, topic: &str) -> Mess
         topic: topic.to_string(),
         timestamp: props
             .timestamp()
-            .map(|ts| {
-                chrono::DateTime::from_timestamp(ts as i64, 0).unwrap_or_else(chrono::Utc::now)
-            })
-            .unwrap_or_else(chrono::Utc::now),
+            .and_then(|ts| time::OffsetDateTime::from_unix_timestamp(ts as i64).ok())
+            .unwrap_or_else(time::OffsetDateTime::now_utc),
         correlation_id: props.correlation_id().as_ref().map(|s| s.to_string()),
         reply_to: props.reply_to().as_ref().map(|s| s.to_string()),
         content_type: props.content_type().as_ref().map(|s| s.to_string()),
