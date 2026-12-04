@@ -11,6 +11,13 @@ Earlier changes are recorded in the workspace [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Changed
 
+- **Breaking:** replaced `chrono` with `time` 0.3 (`chrono` is unmaintained, RUSTSEC-2026-0543). Changed public API:
+  - `Message::timestamp`: `chrono::DateTime<Utc>` → `time::OffsetDateTime` (UTC).
+  - Publishing to Kafka, NATS and SQS returns `MessagingError::Serialization` if a hand-set `Message::timestamp` with a non-UTC offset cannot be represented in UTC (only possible at the very edge of `time`'s year range).
+  - The wire format is unchanged: `Message`'s serde form still writes `timestamp` byte-for-byte as chrono did (RFC 3339, UTC, `Z`, 0/3/6/9 fractional digits); the Kafka/NATS `timestamp` header and SQS `timestamp` attribute keep chrono's `to_rfc3339()` form (`+00:00` suffix); the AMQP `timestamp` property stays epoch seconds. Messages and headers produced by earlier versions (any RFC 3339 offset, or a space instead of `T`) still parse.
+  - An AMQP `timestamp` property or Kafka record timestamp outside years -9999..=9999 now falls back to the receive time instead of being kept.
+  - Migration: replace `chrono::Utc::now()` with `time::OffsetDateTime::now_utc()` where you set `Message::timestamp`. Note that the optional `mq-bridge` backend's dependencies (arrow/parquet, object_store, zen-expression) still pull `chrono` transitively.
+
 - `tracing` and `futures-util` are now optional, enabled only by the backend features that use them.
 - Raised the MSRV to Rust 1.100 (`rust-version = "1.100"`); the CI MSRV job now checks on 1.100.0.
 

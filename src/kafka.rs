@@ -117,7 +117,7 @@ impl KafkaBroker {
         })
     }
 
-    fn build_headers(message: &Message) -> OwnedHeaders {
+    fn build_headers(message: &Message) -> Result<OwnedHeaders, MessagingError> {
         let mut headers = OwnedHeaders::new();
 
         headers = headers.insert(Header {
@@ -127,7 +127,7 @@ impl KafkaBroker {
 
         headers = headers.insert(Header {
             key: "timestamp",
-            value: Some(message.timestamp.to_rfc3339().as_bytes()),
+            value: Some(message.timestamp_header()?.as_bytes()),
         });
 
         if let Some(ref correlation_id) = message.correlation_id {
@@ -151,7 +151,7 @@ impl KafkaBroker {
             });
         }
 
-        headers
+        Ok(headers)
     }
 }
 
@@ -170,7 +170,7 @@ impl MessageBroker for KafkaBroker {
         options: PublishOptions,
     ) -> Result<(), MessagingError> {
         let topic = &message.topic;
-        let headers = Self::build_headers(&message);
+        let headers = Self::build_headers(&message)?;
 
         let mut record = FutureRecord::to(topic)
             .payload(&message.payload)
@@ -574,7 +574,7 @@ fn kafka_message_to_message<M: KafkaMessage>(kafka_msg: &M, topic: &str) -> Mess
     let mut message_id = None;
     let mut correlation_id = None;
     let mut content_type = None;
-    let mut timestamp = chrono::Utc::now();
+    let mut timestamp = time::OffsetDateTime::now_utc();
 
     if let Some(kafka_headers) = kafka_msg.headers() {
         for header in kafka_headers.iter() {
@@ -585,8 +585,8 @@ fn kafka_message_to_message<M: KafkaMessage>(kafka_msg: &M, topic: &str) -> Mess
                     "correlation_id" => correlation_id = Some(value_str),
                     "content_type" => content_type = Some(value_str),
                     "timestamp" => {
-                        if let Ok(ts) = chrono::DateTime::parse_from_rfc3339(&value_str) {
-                            timestamp = ts.with_timezone(&chrono::Utc);
+                        if let Ok(ts) = crate::rfc3339::parse(&value_str) {
+                            timestamp = ts;
                         }
                     }
                     _ => {
@@ -599,7 +599,7 @@ fn kafka_message_to_message<M: KafkaMessage>(kafka_msg: &M, topic: &str) -> Mess
 
     // Use Kafka timestamp if available
     if let Some(ts) = kafka_msg.timestamp().to_millis()
-        && let Some(dt) = chrono::DateTime::from_timestamp_millis(ts)
+        && let Ok(dt) = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ts) * 1_000_000)
     {
         timestamp = dt;
     }
@@ -812,10 +812,16 @@ mod tests {
             .with_correlation_id("corr-1")
             .with_content_type("application/json");
 
-        let headers = KafkaBroker::build_headers(&message);
+        let headers = KafkaBroker::build_headers(&message).unwrap();
         let mut seen = std::collections::HashSet::new();
         for header in headers.iter() {
             seen.insert(header.key.to_string());
+            if header.key == "timestamp" {
+                assert_eq!(
+                    header.value,
+                    Some(message.timestamp_header().unwrap().as_bytes())
+                );
+            }
         }
 
         assert!(seen.contains("message_id"));

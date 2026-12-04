@@ -48,12 +48,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub mod config;
 pub mod error;
+mod rfc3339;
 
 /// Shared bounded-concurrency dispatch helpers used by the aws/nats/rabbitmq/
 /// mq_bridge backends. Not compiled at all unless at least one of those
@@ -96,8 +97,12 @@ pub struct Message {
     pub headers: HashMap<String, String>,
     /// Topic/queue/subject the message belongs to
     pub topic: String,
-    /// Timestamp when the message was created
-    pub timestamp: DateTime<Utc>,
+    /// Timestamp when the message was created (UTC).
+    ///
+    /// Serialised as RFC 3339 in UTC with a `Z` suffix, e.g.
+    /// `"2026-01-02T03:04:05.123Z"`.
+    #[serde(with = "crate::rfc3339")]
+    pub timestamp: OffsetDateTime,
     /// Optional correlation ID for request-response patterns
     pub correlation_id: Option<String>,
     /// Optional reply-to address
@@ -111,6 +116,18 @@ pub struct Message {
 }
 
 impl Message {
+    /// The `timestamp` as sent in broker headers/attributes: RFC 3339 in UTC
+    /// with a `+00:00` suffix (the form chrono's `to_rfc3339()` produced).
+    #[cfg(any(feature = "kafka", feature = "nats", feature = "aws"))]
+    pub(crate) fn timestamp_header(&self) -> Result<String, MessagingError> {
+        rfc3339::format_offset(self.timestamp).ok_or_else(|| {
+            MessagingError::Serialization(format!(
+                "message timestamp {} is out of range in UTC",
+                self.timestamp
+            ))
+        })
+    }
+
     /// Create a new message with the given payload
     pub fn new<T: Into<Vec<u8>>>(topic: impl Into<String>, payload: T) -> Self {
         Self {
@@ -118,7 +135,7 @@ impl Message {
             payload: payload.into(),
             headers: HashMap::new(),
             topic: topic.into(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
             correlation_id: None,
             reply_to: None,
             content_type: None,
@@ -533,6 +550,44 @@ impl MessagingBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::datetime;
+
+    /// `Message` JSON as written by armature-messaging 0.6 (chrono).
+    const CHRONO_MESSAGE_JSON: &str = r#"{"id":"m-1","payload":[104,105],"headers":{},"topic":"t","timestamp":"2026-01-02T03:04:05.120Z","correlation_id":null,"reply_to":null,"content_type":null,"priority":null,"ttl":null}"#;
+
+    fn fixed_message() -> Message {
+        let mut msg = Message::new("t", b"hi".to_vec());
+        msg.id = "m-1".to_string();
+        msg.timestamp = datetime!(2026-01-02 03:04:05.12 UTC);
+        msg
+    }
+
+    #[test]
+    fn test_message_wire_format_is_byte_identical_to_chrono() {
+        assert_eq!(
+            serde_json::to_string(&fixed_message()).unwrap(),
+            CHRONO_MESSAGE_JSON
+        );
+    }
+
+    #[test]
+    fn test_chrono_serialised_message_still_loads() {
+        let msg: Message = serde_json::from_str(CHRONO_MESSAGE_JSON).unwrap();
+        assert_eq!(msg.timestamp, datetime!(2026-01-02 03:04:05.12 UTC));
+        let offset = CHRONO_MESSAGE_JSON.replace("03:04:05.120Z", "05:04:05.120+02:00");
+        let msg: Message = serde_json::from_str(&offset).unwrap();
+        assert_eq!(msg.timestamp, datetime!(2026-01-02 03:04:05.12 UTC));
+        assert_eq!(msg.timestamp.offset(), time::UtcOffset::UTC);
+    }
+
+    #[cfg(any(feature = "kafka", feature = "nats", feature = "aws"))]
+    #[test]
+    fn test_timestamp_header_matches_chrono_to_rfc3339() {
+        assert_eq!(
+            fixed_message().timestamp_header().unwrap(),
+            "2026-01-02T03:04:05.120+00:00"
+        );
+    }
 
     #[test]
     fn test_message_creation() {
