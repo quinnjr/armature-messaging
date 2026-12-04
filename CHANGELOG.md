@@ -11,6 +11,7 @@ Earlier changes are recorded in the workspace [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Changed
 
+- `tracing` and `futures-util` are now optional, enabled only by the backend features that use them.
 - Raised the MSRV to Rust 1.100 (`rust-version = "1.100"`); the CI MSRV job now checks on 1.100.0.
 
 ## [0.6.0] - 2026-10-17
