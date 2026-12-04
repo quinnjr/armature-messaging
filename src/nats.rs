@@ -138,11 +138,11 @@ impl NatsBroker {
         &self.config
     }
 
-    fn build_headers(message: &Message) -> async_nats::HeaderMap {
+    fn build_headers(message: &Message) -> Result<async_nats::HeaderMap, MessagingError> {
         let mut headers = async_nats::HeaderMap::new();
 
         headers.insert("Nats-Msg-Id", message.id.as_str());
-        headers.insert("timestamp", message.timestamp.to_rfc3339().as_str());
+        headers.insert("timestamp", message.timestamp_header()?.as_str());
 
         if let Some(ref correlation_id) = message.correlation_id {
             headers.insert("correlation-id", correlation_id.as_str());
@@ -160,7 +160,7 @@ impl NatsBroker {
             headers.insert(key.as_str(), value.as_str());
         }
 
-        headers
+        Ok(headers)
     }
 }
 
@@ -179,7 +179,7 @@ impl MessageBroker for NatsBroker {
         options: PublishOptions,
     ) -> Result<(), MessagingError> {
         let subject = &message.topic;
-        let headers = Self::build_headers(&message);
+        let headers = Self::build_headers(&message)?;
 
         debug!(subject = subject, message_id = %message.id, "Publishing message to NATS");
 
@@ -470,7 +470,7 @@ fn nats_message_to_message(nats_msg: &async_nats::Message, topic: &str) -> Messa
     let mut correlation_id = None;
     let mut content_type = None;
     let mut reply_to = None;
-    let mut timestamp = chrono::Utc::now();
+    let mut timestamp = time::OffsetDateTime::now_utc();
 
     if let Some(nats_headers) = nats_msg.headers.as_ref() {
         // Get specific headers we care about
@@ -488,8 +488,8 @@ fn nats_message_to_message(nats_msg: &async_nats::Message, topic: &str) -> Messa
         }
         if let Some(value) = nats_headers.get("timestamp") {
             let ts_str: &str = AsRef::<str>::as_ref(&value);
-            if let Ok(ts) = chrono::DateTime::parse_from_rfc3339(ts_str) {
-                timestamp = ts.with_timezone(&chrono::Utc);
+            if let Ok(ts) = crate::rfc3339::parse(ts_str) {
+                timestamp = ts;
             }
         }
 
@@ -582,7 +582,7 @@ mod tests {
             .with_header("x-custom", "custom-value")
             .with_correlation_id("corr-1");
 
-        let built_headers = NatsBroker::build_headers(&message);
+        let built_headers = NatsBroker::build_headers(&message).unwrap();
 
         let nats_msg = async_nats::Message {
             subject: async_nats::Subject::from("subject"),
@@ -602,6 +602,10 @@ mod tests {
             "custom header must survive the round trip"
         );
         assert_eq!(round_tripped.correlation_id, Some("corr-1".to_string()));
+        assert_eq!(
+            round_tripped.timestamp, message.timestamp,
+            "timestamp header must survive the round trip"
+        );
         // Reserved keys must not leak into the generic headers map.
         assert!(!round_tripped.headers.contains_key("correlation-id"));
     }

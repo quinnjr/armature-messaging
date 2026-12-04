@@ -181,7 +181,7 @@ impl AwsBroker {
 
     fn build_message_attributes(
         message: &Message,
-    ) -> HashMap<String, aws_sdk_sqs::types::MessageAttributeValue> {
+    ) -> Result<HashMap<String, aws_sdk_sqs::types::MessageAttributeValue>, MessagingError> {
         let mut attrs = HashMap::new();
 
         attrs.insert(
@@ -197,7 +197,7 @@ impl AwsBroker {
             "timestamp".to_string(),
             aws_sdk_sqs::types::MessageAttributeValue::builder()
                 .data_type("String")
-                .string_value(message.timestamp.to_rfc3339())
+                .string_value(message.timestamp_header()?)
                 .build()
                 .unwrap(),
         );
@@ -235,7 +235,7 @@ impl AwsBroker {
             );
         }
 
-        attrs
+        Ok(attrs)
     }
 }
 
@@ -301,7 +301,7 @@ impl MessageBroker for AwsBroker {
                 .message_body(&body);
 
             // Add message attributes
-            let attrs = Self::build_message_attributes(&message);
+            let attrs = Self::build_message_attributes(&message)?;
             for (key, value) in attrs {
                 request = request.message_attributes(key, value);
             }
@@ -620,7 +620,7 @@ fn sqs_message_to_message(sqs_msg: &aws_sdk_sqs::types::Message, topic: &str) ->
     let mut message_id = None;
     let mut correlation_id = None;
     let mut content_type = None;
-    let mut timestamp = chrono::Utc::now();
+    let mut timestamp = time::OffsetDateTime::now_utc();
 
     if let Some(attrs) = &sqs_msg.message_attributes {
         for (key, value) in attrs {
@@ -630,8 +630,8 @@ fn sqs_message_to_message(sqs_msg: &aws_sdk_sqs::types::Message, topic: &str) ->
                     "correlation_id" => correlation_id = Some(string_value.clone()),
                     "content_type" => content_type = Some(string_value.clone()),
                     "timestamp" => {
-                        if let Ok(ts) = chrono::DateTime::parse_from_rfc3339(string_value) {
-                            timestamp = ts.with_timezone(&chrono::Utc);
+                        if let Ok(ts) = crate::rfc3339::parse(string_value) {
+                            timestamp = ts;
                         }
                     }
                     _ => {

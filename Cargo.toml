@@ -1,8 +1,8 @@
 [package]
 name = "armature-messaging"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
-rust-version = "1.94.1"
+rust-version = "1.100"
 authors = ["Joseph Quinn <quinn.josephr@proton.me>"]
 license = "Apache-2.0"
 repository = "https://github.com/quinnjr/armature-messaging"
@@ -14,12 +14,12 @@ categories = ["web-programming", "asynchronous"]
 [features]
 default = []
 full = ["rabbitmq", "kafka", "nats", "aws"]
-rabbitmq = ["lapin"]
-kafka = ["rdkafka"]
-nats = ["async-nats", "dep:nkeys"]
-aws = ["aws-smithy-types", "aws-config", "aws-sdk-sqs", "aws-sdk-sns"]
+rabbitmq = ["lapin", "dep:tracing", "dep:futures-util"]
+kafka = ["rdkafka", "dep:tracing", "dep:futures-util"]
+nats = ["async-nats", "dep:nkeys", "dep:tracing", "dep:futures-util"]
+aws = ["aws-smithy-types", "aws-config", "aws-sdk-sqs", "aws-sdk-sns", "dep:tracing"]
 # mq-bridge integration - provides unified messaging through mq-bridge crate
-mq-bridge = ["dep:mq-bridge", "dep:anyhow"]
+mq-bridge = ["dep:mq-bridge", "dep:anyhow", "dep:tracing"]
 mq-bridge-kafka = ["mq-bridge", "mq-bridge/kafka"]
 mq-bridge-amqp = ["mq-bridge", "mq-bridge/amqp"]
 mq-bridge-nats = ["mq-bridge", "mq-bridge/nats"]
@@ -34,10 +34,10 @@ async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
-tracing = "0.1"
-futures-util = "0.3"
+tracing = { version = "0.1", optional = true }
+futures-util = { version = "0.3", optional = true }
 uuid = { version = "1.26", features = ["v4"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3.47", features = ["parsing"] }
 
 # RabbitMQ
 lapin = { version = "4.11", optional = true }
@@ -68,6 +68,7 @@ anyhow = { version = "1.0", optional = true }
 [dev-dependencies]
 cargo-husky = { version = "1.5", default-features = false, features = ["user-hooks"] }
 tokio-test = "0.4"
+time = { version = "0.3.47", features = ["macros"] }
 
 [package.metadata.docs.rs]
 all-features = true
