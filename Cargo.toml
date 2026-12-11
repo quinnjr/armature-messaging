@@ -43,7 +43,7 @@ time = { version = "0.3.47", features = ["parsing"] }
 lapin = { version = "4.11", optional = true }
 
 # Kafka
-rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
+rdkafka = { version = "0.40", features = ["cmake-build"], optional = true }
 
 # NATS
 async-nats = { version = "0.50", optional = true }
