@@ -250,42 +250,28 @@ pub fn to_canonical(msg: &Message) -> CanonicalMessage {
     let mut canonical = CanonicalMessage::new(msg.payload.clone(), None);
 
     // Store message ID in metadata
-    canonical
-        .metadata
-        .insert("armature_id".to_string(), msg.id.clone());
-    canonical
-        .metadata
-        .insert("armature_topic".to_string(), msg.topic.clone());
+    canonical.set_metadata("armature_id".to_string(), msg.id.clone());
+    canonical.set_metadata("armature_topic".to_string(), msg.topic.clone());
 
     // Copy headers to metadata
     for (key, value) in &msg.headers {
-        canonical.metadata.insert(key.clone(), value.clone());
+        canonical.set_metadata(key.clone(), value.clone());
     }
 
     if let Some(ref ct) = msg.content_type {
-        canonical
-            .metadata
-            .insert("content_type".to_string(), ct.clone());
+        canonical.set_metadata("content_type".to_string(), ct.clone());
     }
     if let Some(ref cid) = msg.correlation_id {
-        canonical
-            .metadata
-            .insert("correlation_id".to_string(), cid.clone());
+        canonical.set_metadata("correlation_id".to_string(), cid.clone());
     }
     if let Some(ref rt) = msg.reply_to {
-        canonical
-            .metadata
-            .insert("reply_to".to_string(), rt.clone());
+        canonical.set_metadata("reply_to".to_string(), rt.clone());
     }
     if let Some(pri) = msg.priority {
-        canonical
-            .metadata
-            .insert("priority".to_string(), pri.to_string());
+        canonical.set_metadata("priority".to_string(), pri.to_string());
     }
     if let Some(ttl) = msg.ttl {
-        canonical
-            .metadata
-            .insert("ttl".to_string(), ttl.to_string());
+        canonical.set_metadata("ttl".to_string(), ttl.to_string());
     }
 
     canonical
@@ -302,34 +288,28 @@ pub fn into_canonical(msg: Message) -> CanonicalMessage {
     let mut canonical = CanonicalMessage::new(msg.payload, None);
 
     // Store message ID and topic in metadata
-    canonical.metadata.insert("armature_id".to_string(), msg.id);
-    canonical
-        .metadata
-        .insert("armature_topic".to_string(), msg.topic);
+    canonical.set_metadata("armature_id".to_string(), msg.id);
+    canonical.set_metadata("armature_topic".to_string(), msg.topic);
 
     // Move headers to metadata
     for (key, value) in msg.headers {
-        canonical.metadata.insert(key, value);
+        canonical.set_metadata(key, value);
     }
 
     if let Some(ct) = msg.content_type {
-        canonical.metadata.insert("content_type".to_string(), ct);
+        canonical.set_metadata("content_type".to_string(), ct);
     }
     if let Some(cid) = msg.correlation_id {
-        canonical.metadata.insert("correlation_id".to_string(), cid);
+        canonical.set_metadata("correlation_id".to_string(), cid);
     }
     if let Some(rt) = msg.reply_to {
-        canonical.metadata.insert("reply_to".to_string(), rt);
+        canonical.set_metadata("reply_to".to_string(), rt);
     }
     if let Some(pri) = msg.priority {
-        canonical
-            .metadata
-            .insert("priority".to_string(), pri.to_string());
+        canonical.set_metadata("priority".to_string(), pri.to_string());
     }
     if let Some(ttl) = msg.ttl {
-        canonical
-            .metadata
-            .insert("ttl".to_string(), ttl.to_string());
+        canonical.set_metadata("ttl".to_string(), ttl.to_string());
     }
 
     canonical
@@ -338,32 +318,30 @@ pub fn into_canonical(msg: Message) -> CanonicalMessage {
 /// Convert mq-bridge CanonicalMessage to armature Message
 pub fn from_canonical(canonical: CanonicalMessage, default_topic: &str) -> Message {
     let topic = canonical
-        .metadata
-        .get("armature_topic")
-        .cloned()
-        .unwrap_or_else(|| default_topic.to_string());
+        .get_metadata("armature_topic")
+        .map_or_else(|| default_topic.to_string(), str::to_string);
 
     let mut msg = Message::new(topic, canonical.payload.to_vec());
 
     // Restore message ID if present
-    if let Some(id) = canonical.metadata.get("armature_id") {
-        msg.id = id.clone();
+    if let Some(id) = canonical.get_metadata("armature_id") {
+        msg.id = id.to_string();
     }
 
     // Restore optional fields from metadata
-    if let Some(ct) = canonical.metadata.get("content_type") {
-        msg.content_type = Some(ct.clone());
+    if let Some(ct) = canonical.get_metadata("content_type") {
+        msg.content_type = Some(ct.to_string());
     }
-    if let Some(cid) = canonical.metadata.get("correlation_id") {
-        msg.correlation_id = Some(cid.clone());
+    if let Some(cid) = canonical.get_metadata("correlation_id") {
+        msg.correlation_id = Some(cid.to_string());
     }
-    if let Some(rt) = canonical.metadata.get("reply_to") {
-        msg.reply_to = Some(rt.clone());
+    if let Some(rt) = canonical.get_metadata("reply_to") {
+        msg.reply_to = Some(rt.to_string());
     }
-    if let Some(pri) = canonical.metadata.get("priority") {
+    if let Some(pri) = canonical.get_metadata("priority") {
         msg.priority = pri.parse().ok();
     }
-    if let Some(ttl) = canonical.metadata.get("ttl") {
+    if let Some(ttl) = canonical.get_metadata("ttl") {
         msg.ttl = ttl.parse().ok();
     }
 
@@ -377,9 +355,9 @@ pub fn from_canonical(canonical: CanonicalMessage, default_topic: &str) -> Messa
         "priority",
         "ttl",
     ];
-    for (key, value) in &canonical.metadata {
-        if !reserved_keys.contains(&key.as_str()) {
-            msg.headers.insert(key.clone(), value.clone());
+    for (key, value) in canonical.metadata_iter() {
+        if !reserved_keys.contains(&key) {
+            msg.headers.insert(key.to_string(), value.to_string());
         }
     }
 
@@ -887,15 +865,9 @@ mod tests {
 
         let canonical = to_canonical(&msg);
         assert_eq!(canonical.payload.as_ref(), b"hello world");
-        assert_eq!(
-            canonical.metadata.get("armature_topic"),
-            Some(&"test-topic".to_string())
-        );
-        assert_eq!(canonical.metadata.get("key"), Some(&"value".to_string()));
-        assert_eq!(
-            canonical.metadata.get("correlation_id"),
-            Some(&"corr-123".to_string())
-        );
+        assert_eq!(canonical.get_metadata("armature_topic"), Some("test-topic"));
+        assert_eq!(canonical.get_metadata("key"), Some("value"));
+        assert_eq!(canonical.get_metadata("correlation_id"), Some("corr-123"));
 
         let back = from_canonical(canonical, "default");
         assert_eq!(back.topic, "test-topic");
